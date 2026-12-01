@@ -1,0 +1,467 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+
+% ---------- Język ----------
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[polish]{babel}
+\usepackage[edges]{forest}
+\usepackage{lmodern}
+\usepackage{graphicx}
+\usepackage{booktabs}
+
+% ---------- Wygląd ----------
+\usetheme{Boadilla}
+\usecolortheme{default}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}[frame number]
+
+\definecolor{mainblue}{HTML}{0072B2}
+\setbeamercolor{structure}{fg=mainblue}
+
+\makeatletter
+\def\CT@arc@{}
+\makeatother
+
+\newcommand{\attentionmap}[2]{%
+    \begin{minipage}{0.48\textwidth}
+        \centering
+        {\small Głowa #2\par}
+        \includegraphics[
+            width=\linewidth,
+            height=0.32\textheight,
+            keepaspectratio
+        ]{#1}
+    \end{minipage}%
+}
+
+% ---------- Dane prezentacji ----------
+\title{Implementacja i testy transformera w porównaniu z LSTM}
+\author{Lilia Leśniak \and Michał Milczarz \and Bartosz Sabat \and Rafał Sikora}
+\date{\today}
+
+\begin{document}
+
+% ==================================================
+\begin{frame}
+    \titlepage
+\end{frame}
+
+% ==================================================
+\begin{frame}{Struktura implementacji transformera}
+    \centering
+
+    \begin{forest}
+        for tree={
+            grow'=0,
+            draw=mainblue,
+            rounded corners=3pt,
+            fill=mainblue!6,
+            font=\ttfamily\scriptsize,
+            inner sep=5pt,
+            parent anchor=east,
+            child anchor=west,
+            anchor=west,
+            l sep=7mm,
+            s sep=4.5mm,
+            edge={draw=mainblue, thick},
+        },
+        forked edges,
+        [Classifier
+            [Tokeniser]
+            [Embedder]
+            [Positional Encoder]
+            [Encoder
+                [Encoder Layer
+                    [MultiHeadAttention
+                        [AttentionHead]
+                    ]
+                    [FeedForwarder]
+                ]
+            ]
+            [Pooling]
+            [Linear (Head)]
+        ]
+    \end{forest}
+\end{frame}
+
+% ==================================================
+\begin{frame}{Struktura implementacji bazowego LSTM}
+    \centering
+
+    \begin{forest}
+        for tree={
+            grow'=0,
+            draw=mainblue,
+            rounded corners=3pt,
+            fill=mainblue!6,
+            font=\ttfamily\scriptsize,
+            inner sep=5pt,
+            parent anchor=east,
+            child anchor=west,
+            anchor=west,
+            l sep=9mm,
+            s sep=6mm,
+            edge={draw=mainblue, thick},
+        },
+        forked edges,
+        [LSTMClassifier
+            [Tokeniser]
+            [Embedder]
+            [BiLSTM]
+            [Pooling]
+            [Linear (Head)]
+        ]
+    \end{forest}
+\end{frame}
+
+% ==================================================
+\begin{frame}{Tokenizery i zbiory danych}
+
+    \begin{block}{Tokenizery}
+        \begin{itemize}
+            \item GPT-2 (słownik 50\,257 tokenów).
+            \item Własny BPE (słowniki: 1000, 3000 i 5000 tokenów).
+        \end{itemize}
+    \end{block}
+
+    \begin{block}{Zbiory danych}
+        \begin{itemize}
+            \item SST-2 — wstępna selekcja architektury i hiperparametrów.
+            \item AG News — docelowe porównanie modeli na dłuższych tekstach.
+        \end{itemize}
+    \end{block}
+
+    \begin{block}{Warianty poolingu}
+        \begin{itemize}
+            \item \texttt{mean}, \texttt{max}, \texttt{mean\_max}.
+        \end{itemize}
+    \end{block}
+\end{frame}
+
+
+% ==================================================
+\begin{frame}{SST-2 — porównywane konfiguracje}
+    \begin{block}{Zbiór SST-2}
+        Krótkie (ucięte) recenzje; 2 klasy
+    \end{block}
+
+    \vspace{0.2cm}
+    \begin{columns}[t,onlytextwidth]
+        \begin{column}{0.48\textwidth}
+            \begin{block}{Transformer}
+                \begin{itemize}
+                    \item 2 warstwy, 4 głowy uwagi
+                    \item $d_e = 64$, $d_k = d_v = 16$, $d_{ff} = 128$
+                    \item Pooling: \texttt{mean}, \texttt{max}, \texttt{mean\_max}
+                    \item Dropout: 0.0, 0.1, 0.25
+                \end{itemize}
+            \end{block}
+        \end{column}
+        \begin{column}{0.48\textwidth}
+            \begin{block}{LSTM (BiLSTM)}
+                \begin{itemize}
+                    \item 2 warstwy dwukierunkowe
+                    \item $d_e = 64$, $\text{hidden} = 64$
+                    \item Pooling: \texttt{mean}, \texttt{max}, \texttt{mean\_max}, \texttt{last}
+                    \item Dropout: 0.0, 0.1, 0.25
+                \end{itemize}
+            \end{block}
+        \end{column}
+    \end{columns}
+
+    \vspace{0.15cm}
+    \begin{block}{Procedura treningowa (SST-2)}
+        \begin{itemize}
+            \item \textbf{Optymalizator}: AdamW ($\text{lr} = 10^{-3}$, weight decay $= 0{,}01$, scheduler Cosine), batch size: 32.
+            \item \textbf{Liczba epok}: \textbf{15} dla Transformera, \textbf{6} dla BiLSTM (szybka zbieżność i overfitting po 3. epoce).
+        \end{itemize}
+    \end{block}
+\end{frame}
+
+% ==================================================
+\begin{frame}{SST-2 — porównanie tokenizerów}
+    \centering
+    \includegraphics[
+        width=\linewidth,
+        height=0.59\textheight,
+        keepaspectratio
+    ]{sst2_tokenizery.png}
+
+    \vspace{0.2cm}
+    \begin{itemize}
+        \item BPE 3000 daje wyniki porównywalne z GPT-2.
+        \item \textbf{Odrzucenie GPT-2}: ogromny słownik (ponad 50 tys. tokenów) dodaje miliony parametrów bez zysku na jakości.
+    \end{itemize}
+\end{frame}
+
+% ==================================================
+\begin{frame}{SST-2 — dobór poolingu i regularyzacji}
+    \centering
+    \includegraphics[
+        width=\linewidth,
+        height=0.59\textheight,
+        keepaspectratio
+    ]{sst2_pooling_dropout.png}
+
+    \vspace{0.2cm}
+    \begin{itemize}
+        \item W drugiej części będziemy używać poolingu \textbf{\texttt{mean\_max}}.
+        \item Najlepszy dropout dla obu modeli: 0.1.
+    \end{itemize}
+\end{frame}
+
+% ==================================================
+\begin{frame}{SST-2 — oznaki przeuczenia}
+    \centering
+    \includegraphics[
+        width=\linewidth,
+        height=0.59\textheight,
+        keepaspectratio
+    ]{sst2_przeuczenie_loss.png}
+
+    \vspace{0.2cm}
+    \begin{itemize}
+        \item Strata treningowa stale spada, walidacyjna zaczyna rosnąć.
+        \item Wyraźne przeuczenie dla LSTM po 3. epoce.
+    \end{itemize}
+\end{frame}
+
+% ==================================================
+\begin{frame}{SST-2 — kompromis szybkość--jakość}
+    \centering
+    \includegraphics[
+        width=\linewidth,
+        height=0.61\textheight,
+        keepaspectratio
+    ]{sst2_pareto.png}
+
+    \vspace{0.1cm}
+    \begin{itemize}
+        \item LSTM zapewnia najwyższą dokładność na froncie Pareto.
+        \item Jednowarstwowy transformer jest minimalnie szybszy, przy niższej dokładności.
+        \item BPE 3000 to dobry kompromis między jakością a szybkością.
+    \end{itemize}
+\end{frame}
+
+% ==================================================
+\begin{frame}{SST-2 — macierze Attention (Warstwa 1)}
+    \begin{columns}[c,onlytextwidth]
+        \begin{column}{0.49\textwidth}
+            \centering
+            \textbf{\small Głowa 1}\par\vspace{1mm}
+            \includegraphics[
+                width=\linewidth,
+                height=0.72\textheight,
+                keepaspectratio
+            ]{heatmap0.png}
+        \end{column}
+        \begin{column}{0.49\textwidth}
+            \centering
+            \textbf{\small Głowa 2}\par\vspace{1mm}
+            \includegraphics[
+                width=\linewidth,
+                height=0.72\textheight,
+                keepaspectratio
+            ]{heatmap1.png}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+% ==================================================
+\begin{frame}{SST-2 — macierze Attention (Warstwa 2)}
+    \begin{columns}[c,onlytextwidth]
+        \begin{column}{0.49\textwidth}
+            \centering
+            \textbf{\small Głowa 1}\par\vspace{1mm}
+            \includegraphics[
+                width=\linewidth,
+                height=0.72\textheight,
+                keepaspectratio
+            ]{heatmap4.png}
+        \end{column}
+        \begin{column}{0.49\textwidth}
+            \centering
+            \textbf{\small Głowa 2}\par\vspace{1mm}
+            \includegraphics[
+                width=\linewidth,
+                height=0.72\textheight,
+                keepaspectratio
+            ]{heatmap5.png}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+% ==================================================
+\begin{frame}{AG News — przestrzeń modeli}
+    \begin{block}{Zbiór AG News}
+        Klasyfikacja tematu artykułu, 4 klasy, dłuższe sekwencje
+    \end{block}
+
+    \vspace{0.2cm}
+    \begin{columns}[t,onlytextwidth]
+        \begin{column}{0.48\textwidth}
+            \begin{block}{Transformer (grid search)}
+                \begin{itemize}
+                    \item Warstwy: $L \in \{1, 2, 3, 4\}$
+                    \item Głowy uwagi: $H \in \{2, 4, 8\}$
+                    \item Wymiar embeddingu: $d_e \in \{32, 64, 128\}$
+                    \item Słownik: BPE 3000, 5000
+                \end{itemize}
+            \end{block}
+        \end{column}
+        \begin{column}{0.48\textwidth}
+            \begin{block}{LSTM (BiLSTM)}
+                \begin{itemize}
+                    \item Warstwy: $L \in \{2, 3\}$
+                    \item $\text{hidden} = 64$
+                    \item $d_e = 64$
+                    \item Słownik: BPE 3000, 5000
+                \end{itemize}
+            \end{block}
+        \end{column}
+    \end{columns}
+
+    \vspace{0.15cm}
+    \begin{block}{Procedura treningowa (AG News)}
+        \begin{itemize}
+            \item \textbf{Optymalizator}: AdamW ($\text{lr} = 10^{-3}$, weight decay $= 0{,}01$) + scheduler uczenia, batch size: 32.
+            \item \textbf{Liczba epok}: \textbf{10 epok} dla wszystkich konfiguracji, Cross-Entropy Loss.
+            \item \textbf{Stałe hiperparametry (z SST-2)}: dropout $= 0{,}1$, pooling $= \texttt{mean\_max}$.
+        \end{itemize}
+    \end{block}
+\end{frame}
+
+% ==================================================
+\begin{frame}{AG News — jakość badanych konfiguracji}
+    \centering
+    \includegraphics[
+        width=\textwidth,
+        height=0.76\textheight,
+        keepaspectratio
+    ]{ag_ranking_jakosci.png}
+
+    \vspace{0.1cm}
+    Najlepszy LSTM: \textbf{92,28\%}. \quad Najlepszy transformer: \textbf{91,42\%}.
+\end{frame}
+
+% ==================================================
+\begin{frame}{AG News — przebieg uczenia wybranych modeli}
+    \centering
+    \includegraphics[
+        width=\linewidth,
+        height=0.66\textheight,
+        keepaspectratio
+    ]{ag_przebieg_uczenia.png}
+
+    \vspace{0.1cm}
+    \begin{itemize}
+        \item BPE 5000 dla obu modeli.
+        \item LSTM utrzymuje przewagę w dokładności w każdej epoce.
+    \end{itemize}
+\end{frame}
+
+% ==================================================
+\begin{frame}{AG News — przepustowość treningu}
+    \centering
+    \includegraphics[
+        width=\textwidth,
+        height=0.76\textheight,
+        keepaspectratio
+    ]{ag_ranking_przepustowosci.png}
+
+    \vspace{0.1cm}
+    Jednowarstwowe transformery są najszybsze, ale ich przewaga nad LSTM jest niewielka.
+\end{frame}
+
+% ==================================================
+\begin{frame}{Pamięć GPU — wpływ rozmiaru batcha}
+    \centering
+    \includegraphics[
+        width=\linewidth,
+        height=0.64\textheight,
+        keepaspectratio
+    ]{vram_batch_size.png}
+
+    \vspace{0.1cm}
+    \begin{itemize}
+        \item Transformer zużywa mniej VRAM niż BiLSTM przy krótkich sekwencjach.
+        \item Liniowy wzrost zużycia pamięci z rozmiarem batcha.
+    \end{itemize}
+
+    \vspace{0.1cm}
+    {\scriptsize Benchmark: Tesla T4, 2 warstwy, $d=64$, sekwencja 19 tokenów.}
+\end{frame}
+
+% ==================================================
+\begin{frame}{Pamięć GPU — wpływ długości wejścia}
+    \centering
+    \includegraphics[
+        width=\linewidth,
+        height=0.64\textheight,
+        keepaspectratio
+    ]{vram_seq_len.png}
+
+    \vspace{0.1cm}
+    \begin{itemize}
+        \item Koszt uwagi: $O(N^2)$.
+        \item Przy $\approx 600$ tokenach transformer wymaga 308 MiB vs 164 MiB dla LSTM (prawie $2\times$ więcej).
+    \end{itemize}
+\end{frame}
+
+% ==================================================
+\begin{frame}{AG News — kompromis przepustowość--jakość}
+    \centering
+    \includegraphics[
+        width=\linewidth,
+        height=0.69\textheight,
+        keepaspectratio
+    ]{podmianka.png}
+
+    \vspace{0.1cm}
+    Na froncie Pareto: 2 modele LSTM (najwyższa jakość) oraz 2 jednowarstwowe transformery (najkrótszy czas uczenia).
+\end{frame}
+
+% ==================================================
+\begin{frame}{AG News — porównanie modeli z frontu Pareto}
+    \centering
+    \scriptsize
+    \setlength{\tabcolsep}{5pt}
+    \renewcommand{\arraystretch}{1.45}
+
+    \begin{tabular}{clrrr}
+        \toprule
+        Model & Architektura & Parametry & Próbki/s & Val acc \\
+        \midrule
+        \textbf{LSTM} & L=3, hidden=64, V=5000 & 586\,244 & 2318 & \textbf{92,28\%} \\
+        LSTM & L=2, hidden=64, V=3000 & 358\,916 & 2426 & 91,42\% \\
+        Transformer & L=1, E=128, H=2, V=3000 & 516\,996 & 2462 & 86,68\% \\
+        Transformer & L=1, E=64, H=2, V=3000 & 225\,732 & \textbf{2542} & 85,91\% \\
+        \bottomrule
+    \end{tabular}
+
+    \vspace{0.4cm}
+    \begin{itemize}
+        \item LSTM zapewnia wyższą jakość przy zbliżonej przepustowości.
+        \item Najszybszy transformer ma najmniej parametrów, ale kosztem dokładności.
+    \end{itemize}
+\end{frame}
+
+% ==================================================
+\begin{frame}{Podsumowanie i wnioski}
+    \begin{itemize}
+        \setlength{\itemsep}{6pt}
+        \item \alert{BiLSTM vs Transformer}: BiLSTM osiąga wyższą jakość (92,28\% vs 91,42\%) dzięki silnemu \textit{inductive bias} dla sekwencji — trenowany od zera Transformer bez pre-trainingu szybciej overfittuje na małych zbiorach.
+        \item \textbf{Liczba głów ($H$)}: $H=2$ jest optymalne (91,42\%). Zwiększanie do $H=4, 8$ tnie przepustowość (z 1850 do 860 próbek/s) i obniża dokładność przez zbyt mały wymiar rzutowania głowy ($d_k = d_e / H \le 16$).
+        \item \textbf{Wymiar embeddingu ($d_e$)}: $d_e=64$ to sweet spot; $d_e=32$ ma za małą pojemność (85,8\%), a $d_e=128$ dodaje parametry bez zysku na jakości.
+        \item \textbf{Koszt pamięciowy}: Narzut uwagi $O(N^2)$ podwaja zużycie VRAM przy dłuższych tekstach ($>300$ tokenów), podczas gdy pamięć LSTM rośnie liniowo $O(N)$.
+        \item \textbf{Tokenizacja i pooling}: Własny BPE (3k--5k) dorównuje GPT-2 przy ułamku słownika; pooling \texttt{mean\_max} dał najlepsze rezultaty dla transformera.
+    \end{itemize}
+\end{frame}
+
+% ==================================================
+\begin{frame}[plain]
+    \centering
+    {\Huge Dziękujemy za uwagę!}
+\end{frame}
+
+\end{document}
